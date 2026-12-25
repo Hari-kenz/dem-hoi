@@ -15,11 +15,14 @@ canvas{touch-action:none}
 #pop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0f26aa;z-index:5}
 #pop[hidden],#pop [hidden]{display:none}
 #pop>div{background:#fff4dc;color:#2b1a55;border:5px solid #ffb347;border-radius:28px;padding:18px 28px;text-align:center;min-width:240px}
+#pop input{font:inherit;padding:8px;border-radius:10px;border:2px solid #2b1a55;max-width:150px}#plink{width:100%;max-width:100%!important;box-sizing:border-box;margin-top:6px}#pop>div{max-width:92vw}#pc2:has(#pc[hidden]){display:none}
 #pop h2{margin:0;font-size:34px}#ps{margin:6px;font-size:44px;color:#f59e0b}#pop button{font-size:18px;padding:10px 20px;margin:4px;border:2px solid #2b1a55}
+#vsp{padding:6px 10px;text-align:center;font-size:15px}#vsp[hidden]{display:none}#vsl{width:220px;max-width:80vw}button:disabled{opacity:.5}
 </style></head><body>
-<canvas id="bg" aria-hidden="true"></canvas><header><span id="s"></span><span id="m"></span><select id="lv" aria-label="Chọn màn"></select><button id="r">Chơi lại</button><button id="n">Màn tiếp</button><button id="f">Giảm hiệu ứng</button></header>
+<canvas id="bg" aria-hidden="true"></canvas><header><span id="s"></span><span id="m"></span><select id="lv" aria-label="Chọn màn"></select><button id="vsb">Đấu trực tiếp</button><button id="r">Chơi lại</button><button id="n">Màn tiếp</button><button id="f">Giảm hiệu ứng</button></header>
+<div id="vsp" hidden><span id="vst" role="status"></span> <input id="vsl" readonly hidden aria-label="Link phòng đấu"> <button id="vsg" hidden>Bắt đầu</button></div>
 <div id="w"><canvas id="c"></canvas></div>
-<div id="pop" hidden role="dialog" aria-labelledby="pt"><div><h2 id="pt"></h2><p id="ps"></p><p id="pi"></p><button id="pn">Màn tiếp</button> <button id="pr">Chơi lại</button></div></div>
+<div id="pop" hidden role="dialog" aria-labelledby="pt"><div><h2 id="pt"></h2><p id="ps"></p><p id="pi"></p><button id="pn">Màn tiếp</button> <button id="pr">Chơi lại</button><p id="ps2"></p><div id="pc2"><input id="pname" maxlength="20" placeholder="Tên của bạn" aria-label="Tên của bạn"> <button id="pc">Thách bạn bè</button></div><input id="plink" readonly hidden aria-label="Link thách đấu"></div></div>
 <script>
 const N=8,S=80,W=N*S,TAU=Math.PI*2;
 const cv=document.getElementById('c'),x=cv.getContext('2d');
@@ -28,20 +31,49 @@ let g,path=[],fx=[],busy=false,score=0,moves=25,low=matchMedia('(prefers-reduced
 let lv=1,K=4,GOAL=0,need=0,want=0,got=0,won=false,done=[];
 try{done=JSON.parse(localStorage.getItem('stars'))||[]}catch(e){}
 const NAME=['đom đóm','vỏ sò','pháo hoa','bánh','ngôi sao','trứng rồng'];
-function levels(){const el=document.getElementById('lv');el.innerHTML='';for(let i=1;i<=20;i++){const o=new Option('Màn '+i+' '+'★'.repeat(done[i-1]||0),i);o.disabled=i>1&&!done[i-2];el.add(o)}el.value=lv}
+function levels(){const el=document.getElementById('lv');el.innerHTML='';for(let i=1;i<=20;i++){const o=new Option('Màn '+i+' '+'★'.repeat(done[i-1]||0),i);o.disabled=i>1&&!done[i-2]&&!(ch&&ch.lv==i);el.add(o)}el.value=lv}
 const rnd=(a,b)=>a+Math.random()*(b-a),sleep=t=>new Promise(r=>setTimeout(r,t));
-const tile=(dy=0)=>({t:Math.random()*K|0,l:0,n:1,dy,v:0,p:rnd(0,9)});
+const tile=(dy=0)=>({t:R()*K|0,l:0,n:1,dy,v:0,p:rnd(0,9)});
 const lev=n=>n>=7?2:n>=4?1:0;
 const ctr=(c,r)=>[c*S+S/2,r*S+S/2];
 function size(){const w=document.getElementById('w'),s=Math.min(w.clientWidth,w.clientHeight)-8,d=devicePixelRatio||1;cv.style.width=cv.style.height=s+'px';cv.width=cv.height=s*d;}
 function beep(f,d=.15,type='sine',v=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.value=f;a.gain.setValueAtTime(v,ac.currentTime);a.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(a).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
 function hud(){s.textContent=`Điểm ${score}/${GOAL}`+(need?`, nổ ${NAME[want]} ${Math.min(got,need)}/${need}`:'');m.textContent=`Còn ${moves} lượt`}
 const s=document.getElementById('s'),m=document.getElementById('m');
-function popup(st){const n=run;setTimeout(()=>{if(n!==run)return;const $=i=>document.getElementById(i);
+let ch=null,seed=0,rs=0;
+const R=()=>{rs=rs+0x6D2B79F5|0;let t=Math.imul(rs^rs>>>15,1|rs);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296};
+function readCh(){const p=location.hash.slice(3).split('.');if(!location.hash.startsWith('#t=')||p.length<5)return null;const [l,sd,left,sc]=p.map(Number);if(!(l>=1&&l<=20))return null;let name='';try{name=decodeURIComponent(p.slice(4).join('.')).slice(0,20)}catch(e){}return{lv:Math.floor(l),seed:sd|0,left:left|0,score:sc|0,name:name||'Bạn của bạn'}}
+ch=readCh();onhashchange=()=>location.reload();
+function share(){const el=id=>document.getElementById(id),name=el('pname').value.trim().slice(0,20)||'Ẩn danh';try{localStorage.setItem('name',name)}catch(e){}
+ const url='https://hari-kenz.github.io/dem-hoi/#t='+[lv,seed,moves,score,encodeURIComponent(name)].join('.');el('plink').value=url;el('plink').hidden=false;
+ const copy=()=>{el('plink').select();(navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>el('ps2').textContent='Đã chép link, gửi cho bạn bè nhé!').catch(()=>el('ps2').textContent='Giữ vào link để chép')};
+ if(navigator.share)navigator.share({title:'Đêm Hội Kỳ Diệu',text:name+' thách bạn vượt màn '+lv+'!',url}).catch(copy);else copy()}
+let vs={active:false};
+const E=i=>document.getElementById(i),say=t=>{E('vsp').hidden=false;E('vst').textContent=t;size()};
+const vsSend=o=>{if(vs.conn&&vs.conn.open)vs.conn.send(o)};
+function lock(v){for(const i of ['r','lv','n','vsg'])E(i).disabled=v}
+function needPeer(cb){if(window.Peer)return cb();const t=document.createElement('script');t.src='https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';t.onload=cb;t.onerror=()=>say('Không tải được phần kết nối, kiểm tra mạng rồi thử lại');document.head.appendChild(t)}
+function wire(c){vs.conn=c;c.on('open',()=>{if(vs.host){E('vsg').hidden=false;E('vsl').hidden=true;say('Bạn bè đã vào! Chọn màn rồi bấm Bắt đầu')}else say('Đã vào phòng, chờ chủ phòng bấm Bắt đầu')});
+ c.on('data',d=>{if(!d)return;if(d.k=='go'&&!vs.host)begin(d.lv,d.seed);if(d.k=='st'&&vs.active&&!vs.theirs)say('Đối thủ: '+(d.score|0)+' điểm, còn '+(d.moves|0)+' lượt');
+  if(d.k=='end'){vs.theirs={done:!!d.done,time:+d.time||0,score:d.score|0};if(vs.mine)result();else say(vs.theirs.done?'Đối thủ đã xong sau '+vs.theirs.time.toFixed(1)+' giây!':'Đối thủ đã hết lượt')}});
+ c.on('close',()=>{vs.active=false;vs.conn=null;lock(false);E('vsg').hidden=true;say('Đối thủ đã thoát')})}
+function host(){if(vs.conn)return;say('Đang tạo phòng...');needPeer(()=>{if(vs.peer)vs.peer.destroy();vs.host=true;vs.peer=new Peer();
+ vs.peer.on('open',id=>{const url='https://hari-kenz.github.io/dem-hoi/#r='+id;E('vsl').value=url;E('vsl').hidden=false;say('Gửi link này cho bạn, giữ nguyên trang để chờ');
+  if(navigator.share)navigator.share({title:'Đấu Đêm Hội',url}).catch(()=>{});else{E('vsl').select();if(navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{})}});
+ vs.peer.on('connection',c=>{if(vs.conn)return c.close();wire(c)});vs.peer.on('error',()=>say('Lỗi kết nối, bấm Đấu trực tiếp để thử lại'))})}
+function join(id){say('Đang vào phòng...');needPeer(()=>{vs.host=false;vs.peer=new Peer();vs.peer.on('open',()=>wire(vs.peer.connect(id,{reliable:true})));vs.peer.on('error',()=>say('Không vào được phòng, nhờ bạn gửi link mới'))})}
+function begin(l,sd){ch=null;Object.assign(vs,{active:true,seed:sd,mine:null,theirs:null,t0:0});lv=Math.min(20,Math.max(1,l|0));reset();busy=true;lock(true);say('Cùng màn, cùng bàn cờ. Ai đạt mục tiêu nhanh hơn thì thắng');
+ const n=run;['3','2','1','Bắt đầu!'].forEach((t,i)=>setTimeout(()=>{if(n!==run)return;msg={s:t,t:.9};beep(i<3?440:880,.2);if(i==3){busy=false;vs.t0=Date.now()}},i*1000))}
+function finish(won){vs.mine={done:!!won,time:(Date.now()-vs.t0)/1000,score};vsSend({k:'end',...vs.mine});if(vs.theirs)result();else say('Bạn đã xong, chờ đối thủ...')}
+function result(){const a=vs.mine,b=vs.theirs,d=a.done!=b.done?(a.done?1:-1):a.done?Math.sign(b.time-a.time):Math.sign(a.score-b.score),show=p=>p.done?p.time.toFixed(1)+' giây':p.score+' điểm (chưa đạt)';
+ vs.active=false;lock(false);say('Trận đấu đã xong');E('pt').textContent=d>0?'Bạn thắng!':d<0?'Bạn thua':'Hoà nhau';E('ps').textContent=d>0?'🏆':d<0?'💪':'🤝';E('pi').textContent='Bạn: '+show(a)+' · Đối thủ: '+show(b);
+ E('ps2').textContent=vs.host?'Đóng khung này rồi bấm Bắt đầu để đấu lại':'Chờ chủ phòng bắt đầu ván mới';E('pn').hidden=true;E('pc').hidden=true;E('plink').hidden=true;E('pr').textContent='Đóng';E('pop').hidden=false}
+function popup(st){if(vs.active){if(!vs.mine)finish(st);return}E('pr').textContent=vs.conn?'Đóng':'Chơi lại';const n=run;setTimeout(()=>{if(n!==run)return;const $=i=>document.getElementById(i);
  $('pt').textContent=st?'Thắng rồi!':'Hết lượt';$('ps').textContent=st?'★'.repeat(st)+'☆'.repeat(3-st):'☆☆☆';
  $('pi').textContent='Màn '+lv+' · '+score+'/'+GOAL+' điểm'+(need?' · nổ '+Math.min(got,need)+'/'+need:'');
- $('pn').hidden=!st||lv>=20;$('pop').hidden=false},st?900:500)}
-function reset(){run++;document.getElementById('pop').hidden=true;K=lv<6?4:lv<13?5:6;GOAL=1000+lv*120;need=lv%2?0:1+(lv/8|0);want=lv%K;got=0;won=false;levels();g=[...Array(N)].map((_,c)=>[...Array(N)].map((_,r)=>tile(-W-r*8)));score=0;moves=25;path=[];msg={s:'Màn '+lv,t:1.5};fx=[];busy=false;hud()}
+ $('pn').hidden=!st||lv>=20;$('pc').hidden=!st;$('plink').hidden=true;$('ps2').textContent='';
+ if(ch&&ch.lv==lv&&seed==ch.seed){const win=st&&(moves>ch.left||(moves==ch.left&&score>ch.score));$('ps2').textContent=(win?'Bạn đã vượt ':'Chưa vượt được ')+ch.name+' (còn '+ch.left+' lượt, '+ch.score+' điểm)'}$('pop').hidden=false},st?900:500)}
+function reset(){run++;seed=vs.active?vs.seed:ch&&ch.lv==lv?ch.seed:Math.random()*2**31|0;rs=seed;document.getElementById('pop').hidden=true;K=lv<6?4:lv<13?5:6;GOAL=1000+lv*120;need=lv%2?0:1+(lv/8|0);want=lv%K;got=0;won=false;levels();g=[...Array(N)].map((_,c)=>[...Array(N)].map((_,r)=>tile(-W-r*8)));score=0;moves=25;path=[];msg={s:'Màn '+lv,t:1.5};if(ch&&ch.lv==lv)msg={s:'Vượt '+ch.name+'!',t:2.5};fx=[];busy=false;hud();if(vs.active&&!vs.mine)vsSend({k:'st',score,moves})}
 // hạt hiệu ứng
 function P(o){if(low&&Math.random()<.6)return;fx.push(Object.assign({vx:0,vy:0,g:0,a:0,life:1,r:4,k:'dot'},o))}
 function burst(px,py,col,n,sp,gr=200){for(let i=0;i<n;i++){const a=rnd(0,TAU),v=rnd(sp*.3,sp);P({x:px,y:py,vx:Math.cos(a)*v,vy:Math.sin(a)*v,g:gr,col,r:rnd(2,5),life:rnd(.5,1)})}}
@@ -134,15 +166,18 @@ async function play(p){const n=run;busy=true;moves--;
  if(n!==run)return;
  for(let c=0;c<N;c++){const keep=[],ys=[];g[c].forEach((q,r)=>{if(q){keep.push(q);ys.push(r)}});const k=N-keep.length;keep.forEach((q,i)=>{const d=i+k-ys[i];if(d){q.dy=-d*S;q.v=0}});g[c]=[...Array(k)].map(()=>tile(-k*S)).concat(keep)}
  await sleep(500);if(n!==run)return;
- while(!hasMove()){g.forEach(col=>col.forEach(q=>q.t=Math.random()*K|0));msg={s:'Xáo bàn',t:1}}
+ while(!hasMove()){g.forEach(col=>col.forEach(q=>q.t=R()*K|0));msg={s:'Xáo bàn',t:1}}
  
  if(score>=GOAL&&got>=need){won=true;const st=moves>=10?3:moves>=5?2:1;done[lv-1]=Math.max(st,done[lv-1]||0);try{localStorage.setItem('stars',JSON.stringify(done))}catch(e){}levels();popup(st)}else if(!moves)popup(0);
  busy=false;hud()}
-document.getElementById('r').onclick=reset;document.getElementById('pr').onclick=reset;
+document.getElementById('r').onclick=reset;document.getElementById('pr').onclick=()=>{if(vs.conn)E('pop').hidden=true;else reset()};
+E('vsb').onclick=host;E('vsg').onclick=()=>{if(!vs.conn||!vs.conn.open)return;const sd=Math.random()*2**31|0;vsSend({k:'go',lv,seed:sd});begin(lv,sd)};
 document.getElementById('pn').onclick=()=>{if(lv<20){lv++;reset()}};
 document.getElementById('lv').onchange=e=>{lv=+e.target.value;reset()};
 document.getElementById('n').onclick=()=>{if(lv<20&&done[lv-1]){lv++;reset()}else msg={s:lv<20?'Thắng màn này đã':'Hết màn rồi',t:1.2}};
 while(lv<20&&done[lv-1])lv++;
+if(ch)lv=ch.lv;
+document.getElementById('pc').onclick=share;try{document.getElementById('pname').value=localStorage.getItem('name')||''}catch(e){}
 document.getElementById('f').onclick=e=>{low=!low;e.target.textContent=low?'Bật đủ hiệu ứng':'Giảm hiệu ứng'};
-onresize=()=>{size();scene()};size();scene();reset();requestAnimationFrame(draw);
+onresize=()=>{size();scene()};size();scene();reset();requestAnimationFrame(draw);if(location.hash.startsWith('#r='))join(location.hash.slice(3));
 </script></body></html>
